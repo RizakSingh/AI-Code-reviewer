@@ -3,8 +3,10 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
 from app.config import get_settings
+from app.database import engine
 from app.routers import auth_router, webhook_router, review_router
 
 settings = get_settings()
@@ -36,9 +38,17 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
     return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
 
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])
 def health():
-    return {"status": "ok"}
+    # Checks the database too, so an uptime monitor sees a real outage (for
+    # example an expired free-tier Postgres) instead of a green light.
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+    except Exception as exc:
+        logger.error(f"Health check: database unreachable: {exc}")
+        return JSONResponse(status_code=503, content={"status": "error", "database": "down"})
+    return {"status": "ok", "database": "up"}
 
 
 app.include_router(auth_router.router)
