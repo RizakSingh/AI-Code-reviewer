@@ -38,15 +38,29 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
     return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
 
-@app.api_route("/health", methods=["GET", "HEAD"])
-def health():
-    # Checks the database too, so an uptime monitor sees a real outage (for
-    # example an expired free-tier Postgres) instead of a green light.
+def _database_ok() -> bool:
     try:
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
+        return True
     except Exception as exc:
         logger.error(f"Health check: database unreachable: {exc}")
+        return False
+
+
+@app.api_route("/health", methods=["GET", "HEAD"])
+def health():
+    # Liveness only: 200 while the process is up, with no database call, so a
+    # host's deploy health check (e.g. Render's) doesn't fail a deploy while the
+    # database is down or slow. /health/db reports the database.
+    return {"status": "ok"}
+
+
+@app.api_route("/health/db", methods=["GET", "HEAD"])
+def health_db():
+    # Readiness: 503 when the database is unreachable. Point uptime monitors
+    # here so a real outage (e.g. an expired free-tier Postgres) is reported.
+    if not _database_ok():
         return JSONResponse(status_code=503, content={"status": "error", "database": "down"})
     return {"status": "ok", "database": "up"}
 
