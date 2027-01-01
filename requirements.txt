@@ -8,6 +8,9 @@ pydantic-settings==2.3.3
 python-jose[cryptography]==3.3.0
 httpx==0.27.0
 celery==5.4.0
+# kombu (pulled in by celery, unpinned) imports "packaging" in its Redis transport
+# but does not install it, so the worker and .delay() fail without this line.
+packaging>=24.0
 redis==5.0.6
 python-dotenv==1.0.1
 PyGithub==2.3.0
