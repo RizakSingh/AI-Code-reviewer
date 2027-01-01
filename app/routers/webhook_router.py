@@ -7,7 +7,6 @@ from app.database import get_db
 from app.models.repo import Repo
 from app.models.pull_request import PullRequest
 from app.services.webhook_security import verify_signature
-from app.tasks.celery_tasks import process_pr_review
 
 router = APIRouter(prefix="/api/webhooks", tags=["Webhooks"])
 settings = get_settings()
@@ -63,6 +62,18 @@ async def github_webhook(
 
     # Enqueue background job and return immediately - keeps webhook
     # response well under GitHub's timeout even if the LLM call is slow.
-    process_pr_review.delay(pr.id)
+    try:
+        # Imported here because Celery and PyGithub are slow to load, and only
+        # webhooks need them: a cold start shouldn't wait for them.
+        from app.tasks.celery_tasks import process_pr_review
+
+        process_pr_review.delay(pr.id)
+    except Exception:
+        # Without this the PR would show "Queued for review" forever, and
+        # redelivering the webhook would be skipped as a duplicate.
+        logger.exception(f"Could not queue the review for pr_id={pr.id}")
+        db.delete(pr)
+        db.commit()
+        raise HTTPException(503, "Could not queue the review, redeliver this webhook to try again")
 
     return {"status": "queued", "pr_id": pr.id}

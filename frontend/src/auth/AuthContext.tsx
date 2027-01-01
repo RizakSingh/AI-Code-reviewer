@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react"
 import { api, ApiError } from "../api/client"
 import type { User } from "../api/types"
-import { clearToken, setToken } from "./token"
+import { waitForServer } from "../api/server"
+import { clearToken, getToken, setToken } from "./token"
 
 interface AuthState {
   user: User | null
@@ -14,7 +15,10 @@ const AuthContext = createContext<AuthState | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
-  const [loading, setLoading] = useState(true)
+  // Without a session there is nothing to ask the server, which may be asleep.
+  const [loading, setLoading] = useState(
+    () => getToken() !== null || new URLSearchParams(window.location.search).has("token"),
+  )
 
   useEffect(() => {
     // The OAuth callback redirects here with ?token=... instead of a cookie -
@@ -30,8 +34,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.history.replaceState({}, "", window.location.pathname + (rest ? `?${rest}` : ""))
     }
 
-    api
-      .get<User>("/api/auth/me")
+    if (!getToken()) return
+
+    waitForServer()
+      .then(() => api.get<User>("/api/auth/me"))
       .then(setUser)
       .catch((err) => {
         if (!(err instanceof ApiError && err.status === 401)) {
@@ -43,6 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   async function login() {
+    await waitForServer()
     const { authorize_url } = await api.get<{ authorize_url: string }>("/api/auth/github/login")
     window.location.href = authorize_url
   }

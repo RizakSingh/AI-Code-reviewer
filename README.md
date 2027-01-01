@@ -38,7 +38,7 @@ Deployed on free-tier infrastructure end-to-end (see [Deployment](#deployment) b
   process via `start.sh`) for free-tier hosting, or separate API/worker
   containers via `docker-compose` for local development
 - **Tests**: pytest suite for webhook signature verification, AI response
-  parsing, and session token issuance/validation (14 tests, no external
+  parsing, session token issuance/validation, and queueing (16 tests, no external
   services required)
 - **Session auth**: GitHub OAuth token is exchanged server-side for a
   short-lived JWT, handed to the frontend once via the callback redirect and
@@ -77,16 +77,25 @@ processes run in the same container:
 
 ```bash
 #!/bin/sh
-# start.sh
-echo "Running database migrations..."
-alembic upgrade head
-
-echo "Starting celery worker..."
-celery -A app.celery_app.celery_app worker --loglevel=info &
-
-echo "Starting API server..."
+# start.sh (simplified)
+(
+  wait_until_the_api_answers
+  alembic upgrade head
+  exec celery -A app.celery_app.celery_app worker --loglevel=info --pool=solo --concurrency=1
+) &
 exec uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
+
+The API starts first because the free instance has 0.1 CPU: starting it after
+the migrations and next to the worker made a cold start about three times
+slower. The trade-off is that a deploy with a new migration serves requests
+for a few seconds before the migration has run.
+
+### Cold starts
+
+If the instance is asleep, the frontend wakes it (`/health`) as soon as the
+page opens and shows a "Starting the server" message. The sample review at
+`/sample` ships with the frontend, so it opens without the API or a sign-in.
 
 For local development or a paid production setup, `docker-compose.yml` /
 `Dockerfile.worker` still define a proper separate API+worker split.
