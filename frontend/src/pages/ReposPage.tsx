@@ -53,6 +53,15 @@ export function ReposPage() {
             >
               Connect your first repo
             </button>
+            <p className="mt-3 text-sm text-slate-500">
+              or{" "}
+              <Link
+                to="/sample"
+                className="font-medium text-indigo-700 underline underline-offset-4 hover:text-fuchsia-700"
+              >
+                see a sample review
+              </Link>
+            </p>
           </div>
         )}
 
